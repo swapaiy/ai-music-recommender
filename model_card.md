@@ -30,11 +30,10 @@ exactly what I designed in Phase 2.
 
 Started with 10 songs, expanded to 18 to test if the scoring could actually
 distinguish between tastes. I have 15 genres across 14 moods, but genre
-coverage is skewed — lofi has 3 songs, the rest have 1 each. Each song has
+coverage is skewed lofi has 3 songs, the rest have 1 each. Each song has
 6 attributes (genre, mood, energy, tempo_bpm, valence, danceability,
 acousticness), but I only score on genre, mood, energy, and acousticness.
-The rest are loaded but unused. No lyrics, no artist data, no listener info
-— it's all hand-authored.
+The rest are loaded but unused.
 
 ---
 
