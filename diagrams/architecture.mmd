@@ -1,0 +1,44 @@
+flowchart TD
+    U[User: free-text request] --> CLI[agent_cli.py]
+    CLI --> PARSE
+
+    subgraph AGENT["src/agent.py — agentic loop"]
+        direction TB
+        PARSE["parse_request()\nLLM call #1: text -> profile JSON"]
+        GUARD1{{"Guardrail:\nschema + genre/mood vocab\n+ energy range check"}}
+        DEFAULT["Fallback: DEFAULT_PROFILE\n(+ logged warning)"]
+        SCORE["recommend_songs()\n(unmodified rule-based scorer\nfrom src/recommender.py)"]
+        CRITIQUE["critique_recommendations()\nLLM call #2: judge fit vs. request"]
+        GUARD2{{"Guardrail:\nschema check on critique JSON"}}
+        DECIDE{"good_match?"}
+        RETRY["Merge adjustment into profile\n+ re-run recommend_songs() once"]
+        KEEP["Fallback: keep original recommendations\n(critique ignored if malformed)"]
+    end
+
+    PARSE --> GUARD1
+    GUARD1 -- valid --> SCORE
+    GUARD1 -- invalid --> DEFAULT
+    DEFAULT --> SCORE
+
+    SCORE --> CRITIQUE
+    CRITIQUE --> GUARD2
+    GUARD2 -- valid --> DECIDE
+    GUARD2 -- invalid --> KEEP
+
+    DECIDE -- "no, adjustment given" --> RETRY
+    DECIDE -- "yes, or no adjustment" --> KEEP
+
+    RETRY --> OUT
+    KEEP --> OUT[AgentResult:\nprofile, recommendations,\nadjustment explanation]
+    OUT --> CLI2[agent_cli.py prints\nASCII table + explanation]
+
+    subgraph TEST["Testing & human review"]
+        direction TB
+        MOCK["tests/test_agent.py\nmocked LLM responses:\nschema, fallback, retry-cap checks"]
+        SMOKE["Live smoke-test script\n(real Anthropic API, manual demo evidence)"]
+        HUMAN["Human eval:\ndoes output plausibly match\nthe original free-text request?"]
+    end
+
+    AGENT -.covered by.-> MOCK
+    AGENT -.covered by.-> SMOKE
+    OUT -.reviewed by.-> HUMAN

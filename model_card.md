@@ -82,3 +82,81 @@ The weight experiment made the project's main lesson obvious: simple
 point values encode priorities. The system can feel smart even when its
 behavior is driven by arbitrary weights. Next steps are to tune weights,
 grow the dataset, and add mechanisms for discovery.
+
+---
+
+## 10. Agentic Extension: Limitations and Bias
+
+The agentic layer inherits every limitation above (genre dominance, sparse
+catalog, no collaborative signal) since it still calls the same unmodified
+`recommend_songs()`. It adds its own failure modes on top:
+
+- The parser can only choose from genres/moods that already exist in
+  `data/songs.csv`; a request for something genuinely outside the catalog
+  (e.g. "K-pop") gets silently mapped to the nearest known label rather
+  than reported as unsupported.
+- The critique step is itself an LLM judgment call, not a ground-truth
+  check — it can rubber-stamp a mediocre match as "good enough," or flag a
+  perfectly reasonable match as wrong.
+- Both LLM calls reflect whatever biases are baked into the underlying
+  model's associations between free-text mood language and genre/mood
+  labels (e.g. assuming "sad" implies "acoustic").
+
+---
+
+## 11. Misuse Potential and Prevention
+
+Realistic misuse here is limited given the small, non-sensitive catalog,
+but worth naming:
+
+- **Prompt injection via the free-text field.** Since the request text is
+  interpolated into an LLM prompt, a user could try to make the model
+  ignore instructions and return arbitrary text instead of JSON.
+  Prevention: the parser only ever accepts a response that passes strict
+  schema + vocabulary validation (`_validate_profile` in `src/agent.py`);
+  anything else is discarded and replaced with a safe default, so
+  injected instructions can't propagate past the parsing step.
+- **API cost abuse.** An unbounded retry loop could be used to run up API
+  costs. Prevention: the agent is hard-capped at one critique-triggered
+  retry per request, regardless of what the critique says.
+
+---
+
+## 12. Testing Surprises
+
+The most surprising failure mode wasn't a bad LLM response — it was that a
+*technically valid* JSON response could still be wrong in ways schema
+validation alone doesn't catch (e.g., a syntactically fine adjustment that
+names a genre not in the catalog). That's why the guardrail validates
+against the actual `data/songs.csv` vocabulary, not just JSON shape.
+Malformed/invalid responses turned out to be easy to force and easy to
+guard against once mocked tests could target them directly — the harder
+case was designing the fallback behavior (default profile vs. discarding
+the critique) so a single bad LLM call degrades gracefully instead of
+crashing the whole recommendation.
+
+---
+
+## 13. AI-Collaboration Reflection
+
+**Helpful suggestion:** When designing the guardrails, the assistant
+suggested validating parsed genre/mood values against the *actual* set
+found in `data/songs.csv` rather than just checking that the LLM's JSON
+had the right keys and types. This caught a real gap — a schema-valid
+response can still name a genre that doesn't exist in the catalog, which
+would have silently produced a zero/near-zero score instead of failing
+loudly.
+
+**Flawed suggestion:** When we switched providers from Anthropic to Google
+Gemini (to avoid a billing requirement), the assistant set `MODEL =
+"gemini-2.0-flash"` without checking whether that model ID actually had
+free-tier quota available. The first live smoke test failed with a `429
+RESOURCE_EXHAUSTED` error reporting a **free-tier limit of 0** requests for
+that specific model on this API key — not a rate limit being hit, but no
+free quota for it at all. The fix required probing a few other model IDs
+(`gemini-2.5-flash`, `gemini-1.5-flash`, `gemini-flash-latest`) to find one
+that actually worked (`gemini-flash-latest`), rather than trusting the
+first plausible-looking model name. The lesson: a model string that looks
+correct and compiles fine can still fail purely on account/tier
+eligibility, and that only surfaces by actually making a live call — code
+review or mocked tests would never have caught it.
